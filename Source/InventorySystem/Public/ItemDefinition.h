@@ -26,11 +26,6 @@ UCLASS(Blueprintable,BlueprintType)
 class INVENTORYSYSTEM_API UItemDefinition : public UPrimaryDataAsset
 {
 	GENERATED_BODY()
-	
-	/*
-	UPROPERTY(EditAnywhere)
-	FText DisplayName;
-	*/
 
 	UPROPERTY(EditAnywhere, Category = "InventorySystem|Setup")
 	FGameplayTag ItemID;
@@ -49,11 +44,6 @@ class INVENTORYSYSTEM_API UItemDefinition : public UPrimaryDataAsset
 	bool bUseCustomConditionToCollectItem = false;
 
 public:
-	/*
-	UFUNCTION(BlueprintPure)
-	FORCEINLINE FText GetDisplayName() const { return DisplayName; }
-	*/
-
 	UFUNCTION(BlueprintPure, Category = "InventorySystem|PublicAccessors")
 	FORCEINLINE FGameplayTag GetItemID() const { return ItemID; }
 

@@ -82,9 +82,6 @@ public:
 	bool HasItemInInventory(const FGameplayTag& InId) const;
 	int32 FindInventoryIndexByItemId(const FGameplayTag& ItemId, bool bOnlyEquipped = false) const;
 
-	/*UFUNCTION(BlueprintCallable, Category = "Inventory|Client")
-	virtual void ConsumeItem(const FGameplayTag ItemID, const int32 Quantity);*/
-
 protected:
 	UFUNCTION(Client, Reliable, Category = "InventorySystem|Client")
 	virtual void ClientItemCollected(const FItem& InItem, const int32 IndexToItem);
@@ -96,10 +93,13 @@ protected:
 	UFUNCTION(Client, Reliable, Category = "InventorySystem|Client")
 	virtual void ClientItemStacked(const FItem& InItem);
 
-	UFUNCTION(/*BlueprintCallable, */ Server, Reliable /*, Category = "InventorySystem|Server"*/)
+	UFUNCTION(Client, Reliable, Category = "InventorySystem|Client")
+	virtual void ClientLastItemCollectResult(const FItem& InItem);
+
+	UFUNCTION(Server, Reliable)
 	void ServerEquipItemById(const FGameplayTag& ItemId);
 
-	UFUNCTION(/*BlueprintCallable, */ Server, Reliable /*, Category = "InventorySystem|Server" */ )
+	UFUNCTION(Server, Reliable)
 	void ServerUnequipItemById(const FGameplayTag& ItemId);
 
 public:
@@ -113,11 +113,14 @@ public:
 	UPROPERTY(BlueprintAssignable, BlueprintReadOnly, Category = "InventorySystem|Callbacks")
 	FOnCollectItemResult OnCollectItemResult;
 
+	UPROPERTY(BlueprintAssignable, BlueprintReadOnly, Category = "InventorySystem|Callbacks")
+	FOnCollectItemResult OnLastItemCollectInBundle;
+
 private:
-	FItem& CollectItem(FItem NewItem);
+	FItem& CollectItem(FItem& NewItem);
 	void ConsumeItem(const FItem& InItem, const int32 Quantity);
 
-	UPROPERTY(Transient)
+	UPROPERTY(Replicated)
 	TArray<int32> EquippedItemIndices;
 
 	bool EquipItemAtIndex(int32 Index);

@@ -16,15 +16,12 @@
 
 #include "CoreMinimal.h"
 #include "UObject/NoExportTypes.h"
-#include "Engine/StreamableManager.h"
+#include "GameplayTagContainer.h"
+#include "GameFramework/Actor.h"
 #include "ItemInstance.generated.h"
 
-class AActor;
-class UItemDefinition;
-class UAnimSequenceBase;
-class USkeletalMeshComponent;
-class UStreamableRenderAsset;
-class UMeshComponent;
+//class AActor;
+class UInventoryComponent;
 
 UENUM(BlueprintType)
 enum class EItemState : uint8
@@ -41,19 +38,22 @@ struct FInstanceRepData
 {
 	GENERATED_BODY()
 
-	FInstanceRepData() : Owner(nullptr), ItemState(EItemState::None)
+	FInstanceRepData() : Owner(nullptr), ItemState(EItemState::None), ItemID(FGameplayTag::EmptyTag)
 	{
 	}
 
-	FInstanceRepData(AActor* NewOwner, EItemState NewItemState) : Owner(NewOwner), ItemState(NewItemState)
+	FInstanceRepData(AActor* NewOwner, EItemState NewItemState, FGameplayTag NewItemID) : Owner(NewOwner), ItemState(NewItemState), ItemID(NewItemID)
 	{
 	}
 
 	UPROPERTY()
-	TWeakObjectPtr<AActor> Owner = nullptr;
+	TWeakObjectPtr<AActor> Owner;
 
 	UPROPERTY()
 	EItemState ItemState = EItemState::None;
+
+	UPROPERTY()
+	FGameplayTag ItemID;
 
 	bool IsValid() const
 	{
@@ -62,27 +62,7 @@ struct FInstanceRepData
 
 };
 
-USTRUCT(BlueprintType, Blueprintable)
-struct FAttachmentInfo
-{
-	GENERATED_BODY()
-
-	FAttachmentInfo() : Socket(NAME_None), Transform(FTransform::Identity)
-	{
-	}
-
-	UPROPERTY(EditAnywhere)
-	FName Socket;
-
-	UPROPERTY(EditAnywhere)
-	FTransform Transform;
-};
-
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnItemStateChanged, EItemState, OldState, EItemState, NewState);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnUnequippedMontageEnded);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDroppedMontageEnded);
-
-//DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnItemInstanceStateChanged, UItemInstance*, Instance, EItemState, OldState, EItemState, NewState);
 
 UCLASS(Abstract, Blueprintable, BlueprintType)
 class INVENTORYSYSTEM_API UItemInstance : public UObject
@@ -92,33 +72,16 @@ class INVENTORYSYSTEM_API UItemInstance : public UObject
 	UPROPERTY(ReplicatedUsing = "OnRep_InstanceData")
 	FInstanceRepData InstanceRepData;
 
-	UPROPERTY(EditAnywhere)
-	TSoftObjectPtr<UStreamableRenderAsset> ItemMesh = nullptr;
-
 	UPROPERTY(EditAnywhere, Category = "InventorySystem|Setup")
 	bool bCanEquipable = true;
 
+	/*
 	UPROPERTY(EditAnywhere, meta = (EditCondition = "bCanEquipable"), Category = "InventorySystem|Setup")
-	bool bCanAutoEquipable = true;
-
-	UPROPERTY(EditAnywhere, meta = (EditCondition = "bCanEquipable"), Category = "InventorySystem|Setup")
-	FAttachmentInfo EquippedAttachmentInfo;
-
-	UPROPERTY(EditAnywhere, meta = (EditCondition = "bCanEquipable"), Category = "InventorySystem|Setup")
-	FAttachmentInfo UnequippedAttachmentInfo;
+	bool bCanAutoEquipable = false;
+	*/
 
 	UPROPERTY(EditAnywhere, Category = "InventorySystem|Setup")
 	bool bCanDropped = true;
-
-	UPROPERTY(EditAnywhere, Category = "InventorySystem|Setup")
-	TMap<EItemState, TSoftObjectPtr<UAnimSequenceBase>> MapToAnimationsForCharacter;
-
-	UPROPERTY(EditAnywhere, Category = "InventorySystem|Setup")
-	TMap<EItemState, TSoftObjectPtr<UAnimSequenceBase>> MapToAnimationsForItem;
-
-	UPROPERTY(EditAnywhere, Category = "InventorySystem|Setup")
-	TArray<FName> TagsToSkeletalMeshComponents;
-
 public:
 	virtual bool IsSupportedForNetworking() const override { return true; }
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -129,40 +92,13 @@ protected:
 	virtual void OnRep_InstanceData();
 
 	// States
-	/*virtual*/ bool CanTransitionToState(EItemState NewState) const;
-	/*virtual*/ void OnStateChanged(EItemState OldState, EItemState NewState);
+	bool CanTransitionToState(EItemState NewState) const;
+	void OnStateChanged(EItemState OldState, EItemState NewState);
 
 	virtual void Collected();
 	virtual void Equipped();
 	virtual void Unequipped();
 	virtual void Dropped();
-	virtual void UseItem();
-
-	// Component Management
-	void RequestLoadingItemMesh();
-	/*virtual*/ void CreateItemMeshComponents();
-	/*virtual*/ void CleanupMeshComponents();
-	/*virtual*/ void ToggleItemAttachment();
-
-	//virtual void UpdateComponentsVisibility();
-
-	// Animation
-	/*virtual*/ void PlayAnimationForCurrentState();
-	/*virtual*/ void LoadAnimationAsync(TSoftObjectPtr<UAnimSequenceBase>& Animation, TFunction<void()> OnLoadComplete = nullptr);
-	/*virtual*/ void PlayCharacterAnimation(const TSoftObjectPtr<UAnimSequenceBase>& Animation, const TArray<TWeakObjectPtr<USkeletalMeshComponent>>& OwnerMeshes);
-	/*virtual*/ void PlayItemAnimation();
-
-	// Helper Functions
-	/*virtual*/ TArray<TWeakObjectPtr<USkeletalMeshComponent>>& GetOwnerSkeletalMeshes();
-	/*virtual*/ bool OwnerIsLocallyControlled() const;
-
-	// Callbacks
-	UFUNCTION()
-	virtual void OnMontageStartedCallback(UAnimMontage* Montage);
-	UFUNCTION()
-	virtual void OnMontageEndedCallback(UAnimMontage* Montage, bool bInterrupted);
-	UFUNCTION()
-	virtual void OnItemMeshLoaded();
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "InventorySystem|Actions")
@@ -174,26 +110,22 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "InventorySystem|Callbacks")
 	FOnItemStateChanged OnItemStateChanged;
 
-	UPROPERTY(BlueprintAssignable, Category = "InventorySystem|Callbacks")
-	FOnUnequippedMontageEnded OnUnequippedMontageEnded;
-
-	UPROPERTY(BlueprintAssignable, Category = "InventorySystem|Callbacks")
-	FOnDroppedMontageEnded OnDroppedMontageEnded;
-
-	//UPROPERTY(BlueprintAssignable)
-	//FOnItemInstanceStateChanged OnInstanceStateChanged;
-
 	UFUNCTION(BlueprintPure, Category = "InventorySystem|PublicAccessors")
 	FORCEINLINE bool IsEquipable() const { return bCanEquipable; }
 
+	/*
 	UFUNCTION(BlueprintPure, Category = "InventorySystem|PublicAccessors")
 	FORCEINLINE bool IsAutoEquipable() const { return bCanAutoEquipable; }
+	*/
 
 	UFUNCTION(BlueprintPure, Category = "InventorySystem|PublicAccessors")
 	FORCEINLINE bool IsDroppable() const { return bCanDropped; }
 
 	UFUNCTION(BlueprintPure, Category = "InventorySystem|PublicAccessors")
 	FORCEINLINE EItemState GetItemState() const { return InstanceRepData.ItemState; }
+
+	UFUNCTION(BlueprintPure, Category = "InventorySystem|PublicAccessors")
+	FORCEINLINE FGameplayTag GetItemID() const { return InstanceRepData.ItemID; }
 
 	UFUNCTION(BlueprintPure, Category = "InventorySystem|PublicAccessors")
 	FORCEINLINE AActor* GetOwner() const { return InstanceRepData.Owner.Get(); }
@@ -203,25 +135,8 @@ public:
 
 private:
 	UPROPERTY(Transient)
-	TArray<TWeakObjectPtr<USkeletalMeshComponent>> CachedOwnerSkeletalMeshComponents;
-
-	UPROPERTY(Transient)
-	TArray<TWeakObjectPtr<UMeshComponent>> CachedItemMeshComponents;
+	TWeakObjectPtr<UInventoryComponent> CachedInventoryComponent = nullptr;
 
 	UPROPERTY(Transient)
 	EItemState LastItemState = EItemState::None;
-
-	UPROPERTY(Transient)
-	bool bIsInitialized = false;
-
-	UPROPERTY(Transient)
-	bool bIsLoadingMesh = false;
-
-	UPROPERTY(Transient)
-	bool bIsUsingSkeletalMesh = false;
-
-	TSharedPtr<FStreamableHandle> MeshLoadHandle;
-	TArray<TSharedPtr<FStreamableHandle>> AnimationLoadHandles;
-
-	void CleanupThisInstance();
 };

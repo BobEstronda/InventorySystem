@@ -14,11 +14,13 @@
 
 
 #include "InventoryComponent.h"
+#include "ItemInstance.h"
+#include "PickupActor.h"
 
 #include "Net/UnrealNetwork.h"
-#include "ItemInstance.h"
-#include "Engine/ActorChannel.h"
-#include "PickupActor.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 
 UInventoryComponent::UInventoryComponent()
@@ -36,19 +38,24 @@ void UInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 
 	DOREPLIFETIME_CONDITION(UInventoryComponent, Inventory, COND_OwnerOnly)
 	DOREPLIFETIME_CONDITION(UInventoryComponent, MaxSlots, COND_OwnerOnly)
+	DOREPLIFETIME_CONDITION(UInventoryComponent, EquippedItemIndices, COND_OwnerOnly)
 }
 
 void UInventoryComponent::ServerTryCollectItems_Implementation(const TArray<FItem>& NewItems)
 {
-	for (const FItem& NewItem : NewItems)
+	FItem* LastItem = nullptr;
+	for (FItem NewItem : NewItems)
 	{
 		if (!NewItem.ItemDefinition)
 		{
 			continue;
 		}
 
-		CollectItem(NewItem);
+		LastItem = &CollectItem(NewItem);
 	}
+
+	OnLastItemCollectInBundle.Broadcast(*LastItem);
+	ClientLastItemCollectResult(*LastItem);
 }
 
 void UInventoryComponent::ServerDropItem_Implementation(const FItem& InItem)
@@ -136,7 +143,7 @@ void UInventoryComponent::ServerUnequipItemById_Implementation(const FGameplayTa
 	UnequipItemById(ItemId);
 }
 
-FItem& UInventoryComponent::CollectItem(FItem NewItem)
+FItem& UInventoryComponent::CollectItem(FItem& NewItem)
 {
 	int32 RemainingStack = NewItem.Quantity;
 
@@ -146,8 +153,11 @@ FItem& UInventoryComponent::CollectItem(FItem NewItem)
 		{
 			if (ItemData.AddToStack(RemainingStack))
 			{
+				
+				NewItem.Quantity = RemainingStack;
 				ClientItemStacked(ItemData);
-				return ItemData;
+				ClientCollectItemResult(NewItem);
+				return NewItem;
 			}
 		}
 	}
@@ -178,7 +188,7 @@ FItem& UInventoryComponent::CollectItem(FItem NewItem)
 		}
 		if (NewItemInstance)
 		{
-			FInstanceRepData IntanceRepData = FInstanceRepData(GetOwner(), EItemState::Collected);
+			FInstanceRepData IntanceRepData = FInstanceRepData(GetOwner(), EItemState::Collected, NewItem.ItemDefinition->GetItemID());
 			AddReplicatedSubObject(NewItemInstance);
 			NewItemInstance->InitializeItem(IntanceRepData);
 		}
@@ -246,7 +256,6 @@ bool UInventoryComponent::EquipItemAtIndex(int32 Index)
 	Item.ItemInstance->SetItemState(EItemState::Equipped);
 	EquippedItemIndices.AddUnique(Index);
 
-
 	//if (!Inventory.IsValidIndex(Index)) return false;
 	//if (!Item.HasItemInstance()) return false;
 	//if (!Item.ItemInstance->IsEquipable()) return false;
@@ -268,10 +277,21 @@ bool UInventoryComponent::UnequipItemAtIndex(int32 Index)
 
 	//if (!Inventory.IsValidIndex(Index)) return false;
 	//if (!Item.HasItemInstance()) return false;
-	// (!EquippedItemIndices.Contains(Index)) return true;
+	//   (!EquippedItemIndices.Contains(Index)) return true;
 
 	return true;
 }
+
+/*
+void UInventoryComponent::OnRep_Equipped()
+{
+	FItem& Item = Inventory[EquippedItemIndices[0]];
+	if (Item.ItemInstance)
+	{
+		Item.ItemInstance->SetItemState(EItemState::Equipped);
+	}
+}
+*/
 
 int32 UInventoryComponent::FindInventoryIndexByItemId(const FGameplayTag& ItemId, bool bOnlyEquipped) const
 {
@@ -294,6 +314,12 @@ int32 UInventoryComponent::FindInventoryIndexByItemId(const FGameplayTag& ItemId
 		}
 	}
 	return INDEX_NONE;
+}
+
+void UInventoryComponent::ClientLastItemCollectResult_Implementation(const FItem& InItem)
+{
+	//OnCollectItemsResult.Broadcast(InItems);
+	OnLastItemCollectInBundle.Broadcast(InItem);
 }
 
 void UInventoryComponent::ClientItemCollected_Implementation(const FItem& InItem, const int32 IndexToItem)
@@ -386,3 +412,9 @@ FItem& UInventoryComponent::GetEquippedItemById(const FGameplayTag& ItemId)
 	const int32 Index = FindInventoryIndexByItemId(ItemId, true);
 	return Inventory[Index];
 }
+
+/*
+void UInventoryComponent::OnRep_Inventory()
+{
+}
+*/
